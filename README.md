@@ -1,41 +1,27 @@
 # SmartFactory AI
 
-**Agentic AI-Based Industrial Intelligence & Digital Twin System** *(Prototype)*
+**Multi-Agent Predictive Maintenance & Real-Time 3D Factory Monitoring System**
 
-SmartFactory AI is an end-to-end smart factory monitoring prototype where four specialized AI agents collaborate to detect equipment anomalies, diagnose likely root causes using **NVIDIA Nemotron** (via LangChain LCEL), apply deterministic safety rules, and **pause for explicit human approval** before executing any critical action.
-
-> **Transparency Note:** The 3D factory floor is an interactive **Three.js / React Three Fiber Digital Twin Prototype** — it does **not** use NVIDIA Omniverse, OpenUSD, or Isaac Sim in this build. See the [NVIDIA Technology Integration Mapping](#nvidia-technology-integration-mapping) below.
+SmartFactory AI is a full-stack industrial monitoring system where four specialized AI agents collaborate to monitor factory equipment telemetry, detect threshold breaches, diagnose likely root causes with **NVIDIA Nemotron** (via LangChain LCEL), enforce deterministic safety rules, and require explicit human approval before executing critical maintenance actions.
 
 ---
 
-## Problem Statement
-
-Industrial monitoring systems typically run into two pitfalls:
-1. **Alert fatigue & wasted LLM cost:** Streaming every raw sensor tick to an LLM or opening a new ticket on every repeated reading is slow, expensive, and noisy.
-2. **Unsafe autonomy:** Letting an LLM independently trigger equipment shutdowns or maintenance actions is unacceptable in safety-critical environments.
-
-**SmartFactory AI solves both** by combining deterministic Python rules, active-incident deduplication, selective Nemotron reasoning, strict Pydantic data contracts, and a mandatory human-in-the-loop (HITL) execution gate.
-
----
-
-## Features Implemented
+## Key Features
 
 - **4-Agent Orchestrated Pipeline** (`backend/app/orchestrator/workflow.py`)
-  - **Monitoring Agent** (`agents/monitoring.py`): Deterministic threshold evaluation per machine; normal readings **never** call the LLM.
-  - **Predictive Intelligence Agent** (`agents/predictive.py`): LangChain LCEL chain (`ChatPromptTemplate | ChatNVIDIA | PydanticOutputParser`) invoked *only* for new, deduplicated anomalies, with clean deterministic fallback if the API is unavailable.
-  - **Decision-Making Agent** (`agents/decision.py`): Combines predictive context with deterministic safety rules (`rules/safety_rules.py`) — LLMs can never downgrade safety criticality.
-  - **Execution Agent** (`agents/execution.py`): Auto-executes single-metric warnings and enforces a **hard code gate** refusing critical actions unless `HumanApprovalDecision(approved=True)` is explicitly provided.
-- **Lightweight Incident Deduplication** (`services/dedup.py`): Keys active incidents on `(machine_id, anomaly_type)` (backed by MongoDB partial unique index `idx_incidents_active_dedup`), incrementing `occurrence_count` and suppressing redundant Nemotron calls.
-- **Strict Pydantic Contracts** (`schemas/`): All agents exchange validated Pydantic models (`extra="forbid"`), not arbitrary dictionaries.
-- **Full Auditability** (`schemas/events.py`): Append-only `WorkflowEvent` history tracking every agent and operator action (`READING_RECEIVED`, `NORMAL_CLEARED`, `ANOMALY_DETECTED`, `DUPLICATE_SUPPRESSED`, `LLM_FALLBACK_USED`, `PREDICTION_GENERATED`, `DECISION_PROPOSED`, `APPROVAL_REQUIRED`, `HUMAN_APPROVED`, `HUMAN_REJECTED`, `ACTION_EXECUTED`, `ACTION_BLOCKED`, `WORKFLOW_FAILED`).
-- **MongoDB Persistence with Safe Fallback** (`db/mongo.py`, `db/repositories.py`, `main.py`): Stores readings, incidents, and workflow events in MongoDB (Atlas or local), falling back cleanly to in-memory storage if unreachable at startup.
-- **FastAPI REST API & Live WebSockets** (`api/routes.py`, `api/websocket.py`, `services/ws_manager.py`): Live streaming of readings, incidents, and events over `/ws/stream` plus on-demand fault injection.
-- **Dark-Theme Industrial Dashboard** (`frontend/src/`):
-  - Interactive **Three.js / React Three Fiber** 3D factory floor (`CNC-01`, `PRESS-01`, `OVEN-01`, `CONV-01`) color-coded green/amber/red with pulsing beacons on critical/pending incidents.
-  - Live **Recharts** Temperature and Vibration line charts with warning/critical threshold reference lines.
-  - **Incidents & Human Approval** panel with **Approve** / **Reject** buttons, optional notes, and `Nemotron` vs. `Deterministic Fallback` provenance badge.
-  - **Multi-Agent Workflow Timeline** defaulting to anomalies & decisions only (with toggle for routine ticks) plus cached incident insights.
-- **Automated Offline Test Suite** (`backend/tests/`): 38 pytest tests across Stages 1–4 using mocks/in-memory fakes (no live API key or MongoDB required).
+  - **Monitoring Agent** (`agents/monitoring.py`): Evaluates incoming sensor readings against machine-specific limits using deterministic Python rules. Normal readings never invoke the LLM.
+  - **Predictive Intelligence Agent** (`agents/predictive.py`): Runs a LangChain LCEL chain (`ChatPromptTemplate | ChatNVIDIA | PydanticOutputParser`) only for new, deduplicated anomalies, with an automatic deterministic fallback if the API is unavailable or times out.
+  - **Decision-Making Agent** (`agents/decision.py`): Combines predictive output with deterministic safety rules (`rules/safety_rules.py`) to propose actions and risk levels. Safety-critical classification can never be downgraded by the LLM.
+  - **Execution Agent** (`agents/execution.py`): Auto-executes low-risk inspection tickets and enforces a hard code gate blocking critical actions unless an explicit `approved=True` decision is supplied by a human operator.
+- **Active-Incident Deduplication** (`services/dedup.py`): Keys active incidents on `(machine_id, anomaly_type)` (backed by a MongoDB partial unique index) to increment occurrence counts and suppress redundant LLM calls for ongoing anomalies.
+- **Strict Pydantic Contracts** (`schemas/`): All agent-to-agent handoffs use validated Pydantic models with `extra="forbid"`.
+- **Append-Only Audit Trail** (`schemas/events.py`): Every agent and operator action is logged as a `WorkflowEvent` and streamed live to the dashboard.
+- **MongoDB Persistence with Safe Fallback** (`db/mongo.py`, `db/repositories.py`): Stores readings, incidents, and workflow events in MongoDB (local or Atlas), falling back gracefully to in-memory storage if MongoDB is unreachable.
+- **Real-Time Web Dashboard** (`frontend/src/`):
+  - Interactive **Three.js / React Three Fiber** 3D factory floor showing live machine states (green/amber/red with pulsing critical beacons).
+  - Live **Recharts** temperature and vibration charts with warning and critical threshold reference lines.
+  - **Incidents & Human Approval** panel with **Approve** / **Reject** controls, operator notes, and prediction provenance badges (`Nemotron` vs. `Deterministic Fallback`).
+  - **Multi-Agent Workflow Timeline** with a filter toggle for routine ticks vs. anomalies and decisions.
 
 ---
 
@@ -45,29 +31,29 @@ Industrial monitoring systems typically run into two pitfalls:
 flowchart LR
     subgraph Frontend["Frontend (React + Vite :5173)"]
         UI["Dashboard (App.jsx)"]
-        Twin["Three.js Digital Twin (FactoryScene.jsx)"]
-        Charts["Recharts (TelemetryCharts.jsx)"]
-        Panels["Incidents, ControlBar & EventTimeline"]
+        Twin["3D Factory Floor (FactoryScene.jsx)"]
+        Charts["Live Charts (TelemetryCharts.jsx)"]
+        Panels["ControlBar, Incidents & Event Timeline"]
     end
 
     subgraph Backend["FastAPI Backend (:8000)"]
         REST["REST API (/api/*, /health)"]
         WS["WebSocket (/ws/stream)"]
-        Sim["SensorSimulator (3s ticks + fault injection)"]
-        Orch["WorkflowOrchestrator (workflow.py)"]
-        Dedup["IncidentDeduplicator (dedup.py)"]
+        Sim["SensorSimulator"]
+        Orch["WorkflowOrchestrator"]
+        Dedup["IncidentDeduplicator"]
 
-        subgraph Agents["4 Specialized AI Agents"]
+        subgraph Agents["4 Specialized Agents"]
             A1["1. MonitoringAgent (Rules)"]
             A2["2. PredictiveAgent (LCEL + Nemotron)"]
             A3["3. DecisionAgent (Safety Rules)"]
-            A4["4. ExecutionAgent (HITL Gate)"]
+            A4["4. ExecutionAgent (Approval Gate)"]
         end
     end
 
-    subgraph External["Persistence & AI"]
-        Mongo[("MongoDB (or In-Memory fallback)")]
-        Nemotron["NVIDIA Nemotron API (integrate.api.nvidia.com/v1)"]
+    subgraph External["Persistence & LLM"]
+        Mongo[("MongoDB")]
+        Nemotron["NVIDIA Nemotron API"]
     end
 
     UI <-->|"HTTP JSON"| REST
@@ -87,55 +73,53 @@ flowchart LR
 
 ---
 
-## Workflow Diagram (Normal vs. Critical Path)
+## Workflow Diagram
 
 ```mermaid
 flowchart TD
     Start(["SensorReading received"]) --> Save["Save reading & emit READING_RECEIVED"]
-    Save --> Mon["1. MonitoringAgent (safety_rules.evaluate_reading)"]
+    Save --> Mon["1. MonitoringAgent (evaluate_reading)"]
     Mon --> Breached{"Threshold breached?"}
 
-    Breached -->|"No (Normal)"| Normal["Emit NORMAL_CLEARED -> return NORMAL (LLM SKIPPED)"]
+    Breached -->|"No (Normal)"| Normal["Emit NORMAL_CLEARED -> return NORMAL (LLM skipped)"]
 
-    Breached -->|"Yes (AnomalyAlert)"| Dedup["IncidentDeduplicator: match (machine_id, anomaly_type)"]
+    Breached -->|"Yes (AnomalyAlert)"| Dedup["IncidentDeduplicator: (machine_id, anomaly_type)"]
     Dedup --> DupCheck{"Active incident exists?"}
 
-    DupCheck -->|"Yes (Duplicate)"| Suppress["Increment occurrence_count, emit DUPLICATE_SUPPRESSED (LLM SKIPPED)"]
+    DupCheck -->|"Yes"| Suppress["Increment occurrence_count, emit DUPLICATE_SUPPRESSED (LLM skipped)"]
 
-    DupCheck -->|"No (New Incident)"| Pred["2. PredictiveAgent: ChatPromptTemplate | ChatNVIDIA | PydanticOutputParser"]
-    Pred --> LLMOK{"Valid Nemotron response?"}
-    LLMOK -->|"No (missing key / timeout / invalid JSON)"| Fallback["Emit LLM_FALLBACK_USED (deterministic fallback)"]
+    DupCheck -->|"No"| Pred["2. PredictiveAgent: Prompt | ChatNVIDIA | PydanticOutputParser"]
+    Pred --> LLMOK{"Valid response?"}
+    LLMOK -->|"No"| Fallback["Emit LLM_FALLBACK_USED (deterministic fallback)"]
     LLMOK -->|"Yes"| NemOK["PredictionResult (source = nemotron)"]
     Fallback --> PredDone["Emit PREDICTION_GENERATED"]
     NemOK --> PredDone
 
-    PredDone --> Dec["3. DecisionAgent (safety_rules.classify_risk)"]
+    PredDone --> Dec["3. DecisionAgent (classify_risk)"]
     Dec --> DecDone["Emit DECISION_PROPOSED"]
     DecDone --> Crit{"CRITICAL or COMBINED warning?"}
 
     Crit -->|"No (Single-metric WARNING)"| AutoExec["4. ExecutionAgent: execute inspection ticket"]
     AutoExec --> AutoDone["Status = RESOLVED, emit ACTION_EXECUTED"]
 
-    Crit -->|"Yes (Safety-critical)"| Pause["Status = PENDING_APPROVAL, emit APPROVAL_REQUIRED (PAUSED)"]
-    Pause --> Human{"Human Operator decision"}
+    Crit -->|"Yes"| Pause["Status = PENDING_APPROVAL, emit APPROVAL_REQUIRED"]
+    Pause --> Human{"Operator decision"}
 
-    Human -->|"approved = False"| Rej["HUMAN_REJECTED -> ExecutionAgent blocks -> Status = REJECTED (ACTION_BLOCKED)"]
-    Human -->|"approved = True"| App["HUMAN_APPROVED -> ExecutionAgent executes -> Status = RESOLVED (ACTION_EXECUTED)"]
+    Human -->|"approved = False"| Rej["HUMAN_REJECTED -> ExecutionAgent blocks -> REJECTED"]
+    Human -->|"approved = True"| App["HUMAN_APPROVED -> ExecutionAgent executes -> RESOLVED"]
 ```
 
 ---
 
-## NVIDIA Technology Integration Mapping
+## Tech Stack
 
-| NVIDIA Technology | Status in This Prototype | Role / Future Production Evolution |
-| :--- | :--- | :--- |
-| **NVIDIA Nemotron** | **Implemented** | Called via LangChain `ChatNVIDIA` for root-cause and failure-probability analysis on new anomalies (`nvidia/nemotron-3.5-lightning-30b-a3b` verified live with `enable_thinking: False` for fast JSON responses). |
-| **NVIDIA NIM** | **Hosted API Used / Self-Hosted Future** | Consumes NVIDIA's hosted OpenAI-compatible inference endpoint (`https://integrate.api.nvidia.com/v1`). Production deployments can swap `NEMOTRON_BASE_URL` to a self-hosted NIM microservice container with zero code changes. |
-| **NVIDIA Embedding Models (RAG)** | **Conceptual / Future** | Not implemented in this prototype. Maintenance PDFs could be embedded (e.g., via `nvidia/nemotron-3.5-embed-1b` or `nvidia/nemotron-3.5-embed-8b`) into a vector database to ground Predictive/Decision outputs in real SOP manuals. |
-| **NVIDIA NeMo** | **Conceptual / Future** | Not used in this prototype. Could be introduced in production for domain fine-tuning and enterprise guardrail policies (NeMo Guardrails). |
-| **NVIDIA Omniverse** | **Conceptual / Future (Not Implemented)** | **This prototype uses Three.js / React Three Fiber**, not Omniverse. In production, the 3D factory floor would migrate to Omniverse for photorealistic collaborative digital twins. |
-| **OpenUSD** | **Conceptual / Future (Not Implemented)** | Production asset pipelines would describe machines, sensors, and floor layouts using Universal Scene Description (OpenUSD) layers synchronized with live telemetry. |
-| **NVIDIA Isaac Sim** | **Conceptual / Future (Not Implemented)** | Current telemetry is synthetically generated in Python (`backend/app/simulation/simulator.py`). Production validation could stream physics-accurate sensor data from Isaac Sim. |
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend** | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, WebSockets |
+| **AI & Orchestration** | LangChain (`langchain-core`, `langchain-nvidia-ai-endpoints`), NVIDIA Nemotron API |
+| **Database** | MongoDB (`pymongo`) with partial unique index for active-incident deduplication |
+| **Frontend** | React 18, Vite 6, Recharts, Three.js, React Three Fiber, Drei, lucide-react |
+| **Testing** | pytest, FastAPI `TestClient` |
 
 ---
 
@@ -154,35 +138,69 @@ Defined in `backend/app/core/machine_config.py`:
 
 ## API & WebSocket Endpoints
 
-| Method / Protocol | Path | Purpose |
+| Method / Protocol | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/health` | Returns `status`, `app`, `storage_mode` (`mongodb` or `in_memory`), `ws_connections`, and `simulator_enabled`. |
-| `GET` | `/api/machines` | Lists all 4 machines and their configured thresholds. |
-| `GET` | `/api/readings` | Recent sensor readings (optional `machine_id`, `limit`). |
-| `GET` | `/api/incidents` | Active and historical incidents (optional `status`, `machine_id`, `limit`). |
-| `POST` | `/api/incidents/{incident_id}/approve` | Submits `{ approved, notes, decided_by }` to resume or reject a `PENDING_APPROVAL` incident (`404` unknown, `409` invalid state). |
-| `GET` | `/api/events` | Append-only `WorkflowEvent` history (optional `machine_id`, `incident_id`, `limit`). |
-| `POST` | `/api/simulate/fault` | Triggers `{ machine_id, fault, severity }` (`overheat`, `high_vibration`, `combined`, `none`) through the full orchestrator workflow. |
-| `WS` | `/ws/stream` | Broadcasts live `connected`, `reading`, `incident`, and `event` JSON frames. |
+| `GET` | `/health` | Service status, `storage_mode` (`mongodb` or `in_memory`), active WebSocket count, simulator status |
+| `GET` | `/api/machines` | List all configured machines and their thresholds |
+| `GET` | `/api/readings` | Recent sensor readings (optional `machine_id`, `limit`) |
+| `GET` | `/api/incidents` | Active and historical incidents (optional `status`, `machine_id`, `limit`) |
+| `POST` | `/api/incidents/{incident_id}/approve` | Submit `{ approved, notes, decided_by }` to execute or reject a `PENDING_APPROVAL` incident |
+| `GET` | `/api/events` | Append-only `WorkflowEvent` history (optional `machine_id`, `incident_id`, `limit`) |
+| `POST` | `/api/simulate/fault` | Inject `{ machine_id, fault, severity }` (`overheat`, `high_vibration`, `combined`, `none`) |
+| `WS` | `/ws/stream` | Streams live `connected`, `reading`, `incident`, and `event` JSON payloads |
 
 ---
 
-## Setup & Run Instructions
+## Repository Structure
+
+```text
+SmartFactory-AI/
+├── .env.example
+├── .gitignore
+├── README.md
+├── backend/
+│   ├── requirements.txt
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── core/          # config.py, machine_config.py, logging.py
+│   │   ├── schemas/       # telemetry.py, incidents.py, agents.py, events.py
+│   │   ├── db/            # mongo.py, repositories.py
+│   │   ├── simulation/    # simulator.py
+│   │   ├── rules/         # safety_rules.py
+│   │   ├── services/      # dedup.py, llm_client.py, ws_manager.py
+│   │   ├── agents/        # monitoring.py, predictive.py, decision.py, execution.py
+│   │   ├── orchestrator/  # workflow.py
+│   │   └── api/           # routes.py, websocket.py
+│   └── tests/             # pytest unit & integration tests
+└── frontend/
+    ├── package.json
+    ├── vite.config.js
+    ├── index.html
+    └── src/
+        ├── App.jsx
+        ├── index.css
+        ├── api/           # client.js
+        ├── twin3d/        # FactoryScene.jsx
+        ├── charts/        # TelemetryCharts.jsx
+        └── components/    # ControlBar.jsx, IncidentsPanel.jsx, EventTimeline.jsx
+```
+
+---
+
+## Getting Started
 
 ### Prerequisites
-- **Python 3.11+** (built & verified on Python 3.13.3)
-- **Node.js 18+** & **npm** (built & verified on Node v22.15.0 / npm 11.14.1)
-- *(Optional)* **MongoDB** (local instance or MongoDB Atlas URI) — falls back cleanly to in-memory storage if omitted.
-- *(Optional)* **NVIDIA API Key** — falls back cleanly to deterministic rule-based predictions if omitted.
+- Python 3.11+
+- Node.js 18+ and npm
+- *(Optional)* MongoDB (local or Atlas URI)
+- *(Optional)* NVIDIA API key for live Nemotron reasoning (otherwise deterministic fallback is used)
 
-### 1. Environment Variables (`.env`)
-Copy `.env.example` to `.env` in the repository root (**never commit `.env`** — it is excluded by `.gitignore`):
+### 1. Configure Environment
+Copy `.env.example` to `.env` in the repository root and fill in your local values:
 
 ```powershell
 Copy-Item .env.example .env
 ```
-
-Edit `.env` locally with your own values (placeholder names shown below):
 
 ```env
 APP_NAME=SmartFactory AI
@@ -198,62 +216,39 @@ NEMOTRON_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 NEMOTRON_TIMEOUT_SECONDS=25
 ```
 
-*(Optional env flags supported by code: `ENABLE_SIMULATOR=true`, `SIMULATOR_INTERVAL_SECONDS=3.0`, `VITE_API_BASE_URL=http://localhost:8000`, `VITE_WS_URL=ws://localhost:8000/ws/stream`.)*
-
-### 2. Install Backend Dependencies
+### 2. Install Dependencies
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-```
 
-### 3. Install Frontend Dependencies & Verify Build
-```powershell
 cd frontend
 npm install
 npm run build
 ```
 
-### 4. Start Both Servers (Two Terminals)
+### 3. Run Backend & Frontend (Two Terminals)
 
 **Terminal 1 — FastAPI Backend (`http://localhost:8000`):**
 ```powershell
-cd d:\projects\SmartFactory-AI\backend
+cd backend
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
 **Terminal 2 — React + Vite Frontend (`http://localhost:5173`):**
 ```powershell
-cd d:\projects\SmartFactory-AI\frontend
+cd frontend
 npm run dev
 ```
 
-Open **`http://localhost:5173`** for the dashboard, **`http://localhost:8000/health`** for runtime status, and **`http://localhost:8000/docs`** for interactive OpenAPI docs.
+Open `http://localhost:5173` for the dashboard, `http://localhost:8000/health` for service status, and `http://localhost:8000/docs` for interactive API docs.
 
 ---
 
-## Running the Test Suite
+## Running Tests
 
-All tests run offline using mocks/in-memory fakes (no API key or running MongoDB needed):
+All unit and integration tests run offline with mocks and in-memory stores:
 
 ```powershell
-cd d:\projects\SmartFactory-AI\backend
+cd backend
 ..\.venv\Scripts\python.exe -m pytest -v
 ```
-
-- `tests/test_schemas_and_config.py` — 12 tests (config, machine thresholds, Pydantic invariants)
-- `tests/test_stage2.py` — 11 tests (simulator, safety rules, dedup, Mongo indexes & repositories)
-- `tests/test_stage3.py` — 10 tests (LLM skipping, dedup cost control, LCEL parser chain, HITL gate, restart recovery)
-- `tests/test_stage4.py` — 5 tests (FastAPI REST endpoints, `404`/`409` handling, `/ws/stream` live broadcasts)
-
----
-
-## Demoing the Fault-Injection Workflow
-
-1. Open `http://localhost:5173` and confirm the header shows **Live Stream** (green).
-2. In the **ControlBar**, select **`OVEN-01` · `High Temperature (Overheat)` · `CRITICAL`** and click **Inject Fault**.
-   - `OVEN-01` turns red and pulses in the 3D view; the temperature chart spikes past the `240°C` critical threshold.
-   - An incident pauses at **`PENDING_APPROVAL`** with root-cause analysis labeled **`Nemotron`** (or **`Deterministic Fallback`** if unconfigured).
-3. Click **Inject Fault** a **second time** with the same machine and fault to demonstrate **deduplication**: the existing incident updates to `Occurrences: 2` and the timeline logs `DUPLICATE_SUPPRESSED` (no second LLM call).
-4. Enter optional operator notes and click **Approve** (transitions to `RESOLVED` with `HUMAN_APPROVED` → `ACTION_EXECUTED`) or **Reject** on a new fault (`REJECTED` with `HUMAN_REJECTED` → `ACTION_BLOCKED`).
-
-See [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for a timed 2–3 minute video script and [PROJECT_GUIDE.md](PROJECT_GUIDE.md) for a beginner-friendly, file-by-file walkthrough.

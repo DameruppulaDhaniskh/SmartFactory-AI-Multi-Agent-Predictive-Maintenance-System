@@ -33,3 +33,6 @@ data/local_db/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local notes
+PROJECT_GUIDE.md
