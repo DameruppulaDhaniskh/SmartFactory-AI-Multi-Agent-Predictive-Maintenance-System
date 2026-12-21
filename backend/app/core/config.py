@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     app_name: str = "SmartFactory AI"
     app_env: str = "development"
     log_level: str = "INFO"
+    cors_origins: str = "http://localhost:5173"
 
     # MongoDB
     mongo_uri: str = "mongodb://localhost:27017"
@@ -34,6 +35,14 @@ class Settings(BaseSettings):
     nemotron_base_url: str = "https://integrate.api.nvidia.com/v1"
     nemotron_model: str = "nvidia/llama-3.1-nemotron-70b-instruct"
     nemotron_timeout_seconds: float = Field(default=12.0, gt=0)
+
+    def get_cors_origins(self) -> list[str]:
+        """Parse comma-separated CORS_ORIGINS into clean origin URLs."""
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
 
 
 @lru_cache(maxsize=1)

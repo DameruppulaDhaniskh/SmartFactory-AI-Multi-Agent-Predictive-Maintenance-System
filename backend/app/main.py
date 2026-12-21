@@ -345,13 +345,10 @@ def create_app(
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
-    # Allow the local Vite dev server to call REST and WebSocket endpoints.
+    # Allow configured frontend origins (local Vite dev + deployed Vercel URL).
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ],
+        allow_origins=settings.get_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -359,6 +356,10 @@ def create_app(
 
     app.include_router(api_router)
     app.include_router(ws_router)
+
+    @app.get("/", tags=["health"])
+    def root_status() -> dict[str, str]:
+        return {"status": "ok", "app": settings.app_name}
 
     @app.get("/health", tags=["health"])
     def health_check() -> dict[str, Any]:
